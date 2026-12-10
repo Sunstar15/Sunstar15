@@ -1,0 +1,22 @@
+import Link from 'next/link'
+import { AdminShell } from '@/components/admin/admin-shell'
+import { canReviewMembers, requireAdmin } from '@/lib/admin/auth'
+
+export const metadata = { title: 'Members administration' }
+export default async function MembersPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
+  const { supabase, user, roles } = await requireAdmin()
+  const memberAccess = canReviewMembers(roles)
+  if (!memberAccess) return <AdminShell section="Members" email={user.email} roles={roles}><h1 className="text-3xl font-semibold">Access restricted</h1><p>Your role does not permit access to membership records.</p></AdminShell>
+  const params = await searchParams
+  const statuses = ['pending', 'approved', 'rejected', 'suspended']
+  const status = statuses.includes(params.status ?? '') ? params.status : undefined
+  const page = Math.min(10000, Math.max(1, Number.parseInt(params.page ?? '1', 10) || 1))
+  let query = supabase.from('members').select('id,user_id,membership_number,application_status,application_date', { count: 'exact' }).order('application_date', { ascending: false }).range((page - 1) * 20, page * 20 - 1)
+  if (status) query = query.eq('application_status', status)
+  const { data: members, error, count } = await query
+  const ids = (members ?? []).map((member) => member.user_id)
+  const profiles = ids.length ? await supabase.from('profiles').select('id,full_name,email').in('id', ids) : { data: [], error: null }
+  const profileMap = new Map((profiles.data ?? []).map((profile) => [profile.id, profile]))
+  const pageLink = (number: number) => `/admin/members?${new URLSearchParams({ ...(status ? { status } : {}), page: String(number) })}`
+  return <AdminShell section="Members" email={user.email} roles={roles}><div className="flex flex-col gap-2"><span className="text-sm font-semibold uppercase tracking-widest text-primary">Membership</span><h1 className="text-3xl font-semibold tracking-tight">Members and applications</h1><p className="text-sm leading-relaxed text-muted-foreground">Browse membership records from the existing database. Approval and other review actions are not yet implemented.</p></div><nav aria-label="Filter by membership status" className="flex flex-wrap gap-2">{['all', ...statuses].map((item) => <Link key={item} href={item === 'all' ? '/admin/members' : `/admin/members?status=${item}`} aria-current={(status ?? 'all') === item ? 'page' : undefined} className="rounded-md border border-border px-4 py-2 text-sm capitalize aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground">{item}</Link>)}</nav><section className="overflow-hidden rounded-xl border border-border bg-background"><div className="flex items-center justify-between gap-4 border-b border-border p-5"><h2 className="text-lg font-semibold">Membership records</h2><span className="text-sm text-muted-foreground">{count === null ? 'Count unavailable' : `${count} records`}</span></div>{error || profiles.error ? <p role="alert" className="p-6 text-sm">Unable to load membership records. Please try again.</p> : !members?.length ? <p className="p-6 text-sm text-muted-foreground">No records found for this filter.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm"><thead className="border-b border-border text-muted-foreground"><tr><th className="p-4">Name</th><th className="p-4">Email</th><th className="p-4">Membership number</th><th className="p-4">Status</th><th className="p-4">Applied</th></tr></thead><tbody>{members.map((member) => { const profile = profileMap.get(member.user_id); return <tr key={member.id} className="border-b border-border last:border-0"><td className="p-4 font-semibold">{profile?.full_name || 'Not provided'}</td><td className="p-4">{profile?.email || 'Not provided'}</td><td className="p-4">{member.membership_number || '—'}</td><td className="p-4 capitalize">{member.application_status}</td><td className="p-4">{new Date(member.application_date).toLocaleDateString('en-GB', { timeZone: 'UTC' })}</td></tr> })}</tbody></table></div>}<div className="flex items-center justify-between gap-4 border-t border-border p-5 text-sm"><span>Page {page}</span><div className="flex gap-4">{page > 1 && <Link href={pageLink(page - 1)} className="font-semibold text-primary">Previous</Link>}{count !== null && page * 20 < count && <Link href={pageLink(page + 1)} className="font-semibold text-primary">Next</Link>}</div></div></section></AdminShell>
+}
