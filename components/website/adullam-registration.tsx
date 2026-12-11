@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useState, type FormEvent } from "react"
 import { ArrowRight, CalendarPlus, CheckCircle2, Download, Loader2, Mail, ShieldCheck } from "lucide-react"
-import { ADULLAM_EVENT } from "@/lib/site"
+import { ADULLAM_EVENT, SITE } from "@/lib/site"
 
 type Success = {
   reference: string
@@ -15,9 +15,9 @@ type FieldErrors = Record<string, string>
 
 const emailMessages: Record<Success["emailStatus"], string> = {
   sent: "A confirmation email has been sent to your address, and the ministry registration desk has been notified.",
-  partial: "Your registration is saved. One of the confirmation emails could not be delivered; please keep your reference.",
-  failed: "Your registration is saved. The confirmation email could not be delivered right now; please keep your reference.",
-  not_configured: "Your registration is saved. Email confirmation is not enabled on this deployment yet; please keep your reference.",
+  partial: "Your registration is received. One confirmation email could not be delivered, so email confirmation is temporarily unavailable. Please keep your reference.",
+  failed: "Your registration is received. Email confirmation is temporarily unavailable right now. Please keep your reference and present it at the welcome desk.",
+  not_configured: "Your registration is received. Email confirmation is temporarily unavailable on this deployment. Please keep your reference and present it at the welcome desk.",
 }
 
 function buildCalendarFile(reference: string) {
@@ -187,7 +187,17 @@ export function AdullamRegistrationForm({ qrEnabled }: { qrEnabled: boolean }) {
       </label>
       {errors.consent && <small className="field-error">{errors.consent}</small>}
 
-      {message && <p className="adullam-form-message" role="alert">{message}</p>}
+      {message && (
+        <p className="adullam-form-message" role="alert">
+          {message.includes(SITE.email)
+            ? message.split(SITE.email).flatMap((part, index, parts) =>
+                index < parts.length - 1
+                  ? [part, <a key={index} className="underline underline-offset-2" href={`mailto:${SITE.email}`}>{SITE.email}</a>]
+                  : [part],
+              )
+            : message}
+        </p>
+      )}
 
       <button className="button button-gold adullam-submit" type="submit" disabled={pending}>
         {pending ? <><Loader2 className="spin" size={17} aria-hidden="true" /> Submitting registration…</> : <>Complete my registration <ArrowRight size={17} /></>}

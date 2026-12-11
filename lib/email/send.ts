@@ -28,7 +28,9 @@ async function sendWithResend(message: EmailMessage): Promise<SendResult> {
         text: message.text,
         reply_to: message.replyTo || SITE.email,
       }),
-      signal: AbortSignal.timeout(12000),
+      // Keep the best-effort email call below common serverless function
+      // limits so a stalled provider cannot abort a saved registration.
+      signal: AbortSignal.timeout(5000),
     })
 
     const payload = (await response.json().catch(() => ({}))) as { id?: string; message?: string; error?: string }

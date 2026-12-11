@@ -4,7 +4,7 @@ import { createServiceRoleClient } from '@/lib/supabase/server'
 import { insertRegistration, findPublishedAdullamEvent } from '@/lib/registrations'
 import { validateRegistrationInput } from '@/lib/validation'
 import { clientIp, rateLimit, sameOrigin } from '@/lib/rate-limit'
-import { sendRegistrationEmails } from '@/lib/email/send'
+import { sendRegistrationEmails, type RegistrationEmailStatus } from '@/lib/email/send'
 import { ADULLAM_EVENT, SITE } from '@/lib/site'
 
 export const runtime = 'nodejs'
@@ -106,22 +106,38 @@ export async function POST(request: Request) {
       return json({ ok: false, code: 'database', message: result.message }, 500)
     }
 
-    const emailResult = await sendRegistrationEmails({
-      ...validation.value,
-      reference: result.reference,
-    })
+    // The registration is already saved at this point. Email delivery is best
+    // effort and must never turn a successful registration into an error.
+    let emailStatus: RegistrationEmailStatus = 'failed'
+    let emailDetail: string | null = 'Email delivery could not be completed.'
 
-    const { error: updateError } = await supabase
-      .from('event_registrations')
-      .update({
-        email_status: emailResult.status,
-        email_error: emailResult.detail,
-        updated_at: new Date().toISOString(),
+    try {
+      const emailResult = await sendRegistrationEmails({
+        ...validation.value,
+        reference: result.reference,
       })
-      .eq('id', result.id)
+      emailStatus = emailResult.status
+      emailDetail = emailResult.detail
+    } catch (error) {
+      emailDetail = error instanceof Error ? error.message.slice(0, 900) : 'Email delivery failed.'
+      console.error('Registration saved but email delivery failed', error instanceof Error ? error.name : 'unknown error')
+    }
 
-    if (updateError) {
-      console.error('Unable to update registration email status', updateError.code)
+    try {
+      const { error: updateError } = await supabase
+        .from('event_registrations')
+        .update({
+          email_status: emailStatus,
+          email_error: emailDetail,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', result.id)
+
+      if (updateError) {
+        console.error('Unable to update registration email status', updateError.code)
+      }
+    } catch (error) {
+      console.error('Unable to update registration email status', error instanceof Error ? error.name : 'unknown error')
     }
 
     return json(
@@ -129,7 +145,7 @@ export async function POST(request: Request) {
         ok: true,
         reference: result.reference,
         registeredAt: result.registeredAt,
-        emailStatus: emailResult.status,
+        emailStatus,
         event: {
           title: ADULLAM_EVENT.title,
           theme: ADULLAM_EVENT.theme,
